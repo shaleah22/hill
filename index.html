@@ -1082,16 +1082,17 @@
   // ---- levels: each is a fixed road with a finish line ----
   //   len: metres to the finish   hard: hills (0 gentle .. 1 wild)   gap: metres between lava pits
   //   pw: pit width in metres     rock: big boulder speed in m/s (start, top)   fall: seconds between falling boulders
+  //   erupt: lava jets [shortest cycle, longest cycle, seconds the jet is up] (null = calm lava)
   // each level's road was checked: a computer driver can reach the finish
   var LEVELS=[
-    {seed:7932, len:350, hard:.08, gap:[45,60], pw:[2.0,2.4], rock:[5,7],     fall:null},
-    {seed:15851, len:450, hard:.22, gap:[40,55], pw:[2.4,3.0], rock:[5.5,8],   fall:[9,12]},
-    {seed:23770, len:550, hard:.36, gap:[36,50], pw:[2.8,3.4], rock:[6,9],     fall:[7,10]},
-    {seed:31689, len:650, hard:.5,  gap:[34,46], pw:[3.0,3.8], rock:[6.5,10],  fall:[6,9]},
-    {seed:39608, len:750, hard:.64, gap:[32,44], pw:[3.3,4.2], rock:[7,11],    fall:[5.5,8]},
-    {seed:47628, len:850, hard:.78, gap:[30,42], pw:[3.6,4.5], rock:[7.5,12],  fall:[5,7.5]},
-    {seed:55446, len:950, hard:.9,  gap:[30,40], pw:[3.8,4.8], rock:[8,13],    fall:[4.5,7]},
-    {seed:63365, len:1100, hard:1,  gap:[28,38], pw:[4.0,5.0], rock:[8.5,14],  fall:[4,6]}
+    {seed:7932, len:350, hard:.08, gap:[45,60], pw:[4.6,5.6], rock:[5,7],      fall:null,    erupt:[6.5,8,.8]},
+    {seed:15851, len:450, hard:.22, gap:[40,55], pw:[5.2,6.2], rock:[5.5,8],    fall:[9,12],  erupt:[6,7.5,.8]},
+    {seed:23770, len:550, hard:.36, gap:[36,50], pw:[5.8,6.8], rock:[6,9],      fall:[7,10],  erupt:[5.5,7,.8]},
+    {seed:31689, len:650, hard:.5,  gap:[34,46], pw:[6.2,7.4], rock:[6.5,10],   fall:[6,9],   erupt:[5,6.4,.75]},
+    {seed:50690, len:750, hard:.64, gap:[34,46], pw:[6.6,7.8], rock:[7,11],     fall:[5.5,8], erupt:[4.6,5.8,.7]},
+    {seed:60173, len:850, hard:.78, gap:[36,48], pw:[6.9,7.9], rock:[7.5,11.5], fall:[5,7.5], erupt:[4.4,5.6,.7]},
+    {seed:71621, len:950, hard:.9,  gap:[36,48], pw:[6.9,7.8], rock:[8,11.2],     fall:[4.5,7], erupt:[4.4,5.6,.65]},
+    {seed:81759, len:1100, hard:1,  gap:[36,46], pw:[7.0,8.0], rock:[8.5,11.8], fall:[4,6],   erupt:[4.2,5.4,.65]}
   ];
   var SEED_OVR=null, level=1, LV=LEVELS[0], finishX=0, won=false, run={answered:0, clean:0};
   var prog={unlocked:1, stars:{}, best:{}};
@@ -1099,7 +1100,8 @@
   function saveProg(){ try{ localStorage.setItem("hilldrive-levels", JSON.stringify(prog)); }catch(e){} }
 
   // ---- terrain: smoothed random walk with lava pits, flat at the finish ----
-  var SEG=32, ter=[], tSlope=0, rnd=Math.random, pits=[], RL=170, RH=34;
+  var SEG=32, ter=[], tSlope=0, rnd=Math.random, ernd=Math.random, pits=[], RL=170, RH=34;
+  var LAVA_D=42, JETH=340, WARN=1.4, ERUPT_ON=true;    // lava surface below the rim, jet height, warning seconds
   function seeded(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; var t=Math.imul(a^a>>>15,1|a);
     t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
   function progAt(x){ return clamp((x-START_X)/(finishX-START_X), 0, 1); }
@@ -1107,10 +1109,14 @@
   function between(r){ return r[0]+rnd()*(r[1]-r[0]); }
   function planPit(){
     var last=pits[pits.length-1], a, w;
-    if(!last){ a=START_X+(28+rnd()*8)*PXM; w=Math.min(LV.pw[0],2.8)*PXM; }   // first pit is always a small one
+    if(!last){ a=START_X+(28+rnd()*8)*PXM; w=LV.pw[0]*.85*PXM; }   // first pit is a smaller one
     else { a=last.b+between(LV.gap)*PXM; w=between(LV.pw)*PXM; }
     if(a+w > finishX-18*PXM){ a=1e9; w=1; }                        // no pits near the finish
-    pits.push({a:a, b:a+w});
+    var q={a:a, b:a+w, per:0, off:0, dur:0};
+    if(last && LV.erupt){                                          // the first pit stays calm: learn to jump first
+      q.per=LV.erupt[0]+ernd()*(LV.erupt[1]-LV.erupt[0]); q.off=ernd()*q.per; q.dur=LV.erupt[2];
+    }
+    pits.push(q);
   }
   // the pit around x (x within padL before its start .. padR after its end), or null
   function pitNear(x,padL,padR){
@@ -1124,6 +1130,7 @@
   }
   function newTerrain(){                 // the same road every time you play a level
     ter=[]; tSlope=0; pits=[]; rnd=seeded(SEED_OVR!=null ? SEED_OVR : (LV.seed!=null ? LV.seed : level*7919+13));
+    ernd=seeded(Math.floor(Math.random()*1e9));                    // jets keep a different rhythm each try
     finishX=START_X+LV.len*PXM; planPit();
   }
   function grow(n){
@@ -1166,6 +1173,16 @@
     return baseH(x);
   }
   function rimA(p){ return baseH(p.a)-RH; }
+  function lavaY(p){ return Math.max(rimA(p),rimB(p))+LAVA_D; }
+  // lava jet: calm, then bubbling (warn 0..1), then a column of lava h px tall
+  function jet(p){
+    if(!p.per || !ERUPT_ON) return {warn:0, h:0, up:false};
+    var ph=((clock+p.off)%p.per+p.per)%p.per, e0=p.per-p.dur, w0=e0-WARN;
+    if(ph>=e0){ var s=(ph-e0)/p.dur; return {warn:1, h:JETH*Math.min(1,s/.12)*Math.min(1,(1-s)/.22), up:true}; }
+    if(ph>=w0) return {warn:(ph-w0)/WARN, h:0, up:false};
+    return {warn:0, h:0, up:false};
+  }
+  function jetHalf(p){ return Math.max(28,(p.b-p.a)*.26); }
   function rimB(p){ return baseH(p.b); }
   function dH(x){ return (Hcont(x+1)-Hcont(x-1))/2; }
   function ground(x,y,r){
@@ -1270,6 +1287,16 @@
       for(var b3=0;b3<body.length;b3++){
         var ddx=body[b3].x-f3.x, ddy=body[b3].y-f3.y, rr=f3.r+(b3===2?9:4);
         if(ddx*ddx+ddy*ddy<rr*rr && (!f3.landed || b3<3)){ crash(f3.landed?"flip":"bonk"); return; }
+      }
+    }
+    // burned by a lava jet?
+    for(var jp=0;jp<pits.length;jp++){
+      var pj=pits[jp], jc=(pj.a+pj.b)/2; if(Math.abs(jc-fh.x)>260) continue;
+      var js=jet(pj); if(js.h<8) continue;
+      var jhw=jetHalf(pj)*.85, jtop=lavaY(pj)-js.h, pts=[[P[0],R*.8],[P[1],R*.8],[P[2],4],[P[3],4],[hd,8]];
+      for(var jk=0;jk<pts.length;jk++){
+        var jq=pts[jk][0], jr=pts[jk][1];
+        if(jq.x+jr>jc-jhw && jq.x-jr<jc+jhw && jq.y+jr>jtop){ crash("burn"); return; }
       }
     }
     // into a pit?
@@ -1408,6 +1435,23 @@
     [[-28,20,6],[24,-8,5],[0,30,4],[-6,-40,3.5]].forEach(function(s){ ctx.beginPath(); ctx.arc(s[0],s[1],s[2],0,7); ctx.fill(); });
     ctx.restore();
   }
+  function drawJet(q,J,lv){             // a column of lava shooting out of the pit
+    var cx=(q.a+q.b)/2, hw=jetHalf(q), top=lv-J.h, k, y;
+    var gj=ctx.createLinearGradient(0,top,0,lv);
+    gj.addColorStop(0,"#FFE066"); gj.addColorStop(.35,"#FF9A1F"); gj.addColorStop(1,"#E0360F");
+    ctx.fillStyle=gj; ctx.beginPath(); ctx.moveTo(cx-hw*1.15,lv+6);
+    for(k=0;k<=10;k++){ y=lv-(lv-top)*k/10; ctx.lineTo(cx-hw*(1-.25*k/10)+Math.sin(clock*22+k*1.7)*4, y); }
+    for(k=10;k>=0;k--){ y=lv-(lv-top)*k/10; ctx.lineTo(cx+hw*(1-.25*k/10)+Math.sin(clock*19+k*2.1)*4, y); }
+    ctx.lineTo(cx+hw*1.15,lv+6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle="#FFE066"; ctx.beginPath(); ctx.ellipse(cx,top+4,hw*.85,12,0,0,7); ctx.fill();
+    ctx.fillStyle="rgba(255,248,200,.8)"; ctx.fillRect(cx-hw*.2,top+8,hw*.4,J.h-14);
+    ctx.fillStyle="#FF7A1A";                 // spray off the top
+    for(k=0;k<9;k++){
+      var t=(clock*1.8+k*.137)%1, dx=Math.sin(k*2.39)*(hw+50)*t, dy=-40*t+120*t*t;
+      ctx.globalAlpha=1-t; ctx.beginPath(); ctx.arc(cx+dx, top+dy, 6-3*t, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha=1;
+  }
   function hillsBack(off, amp, base, col, freq){
     ctx.fillStyle=col; ctx.beginPath(); ctx.moveTo(0,Hh);
     for(var x=0;x<=W+20;x+=20){
@@ -1455,7 +1499,7 @@
     // pits: dark chasm and warning signs (the lava itself is drawn over the car)
     var visPits=pits.filter(function(q){ return q.b>left-RL-120 && q.a-RL-120<right; });
     visPits.forEach(function(q){
-      var ra=rimA(q), rb=rimB(q), lv=Math.max(ra,rb)+70;
+      var ra=rimA(q), rb=rimB(q), lv=lavaY(q)+20;
       var gch=ctx.createLinearGradient(0,Math.min(ra,rb),0,lv);
       gch.addColorStop(0,"#4A3220"); gch.addColorStop(1,"#8A2A10");
       ctx.fillStyle=gch; ctx.beginPath(); ctx.moveTo(q.a,ra+2); ctx.lineTo(q.b,rb+2); ctx.lineTo(q.b,lv); ctx.lineTo(q.a,lv); ctx.fill();
@@ -1464,7 +1508,8 @@
       ctx.save(); ctx.translate(sx,sy-62); ctx.rotate(Math.PI/4);
       ctx.fillStyle="#FFD21F"; ctx.strokeStyle="#111"; ctx.lineWidth=2.5; ctx.fillRect(-15,-15,30,30); ctx.strokeRect(-15,-15,30,30);
       ctx.restore();
-      ctx.fillStyle="#111"; ctx.font="bold 20px Verdana,Geneva,sans-serif"; ctx.textAlign="center"; ctx.fillText("!",sx,sy-55);
+      var jq=jet(q), hot=jq.up || (jq.warn>0 && Math.sin(clock*18)>0);
+      ctx.fillStyle=hot ? "#E01B0F" : "#111"; ctx.font="bold 20px Verdana,Geneva,sans-serif"; ctx.textAlign="center"; ctx.fillText("!",sx,sy-55);
       ctx.fillStyle="#fff"; rrect(sx-25,sy-30,50,16,3); ctx.fill();
       ctx.fillStyle="#C2200E"; ctx.font="bold 10px Verdana,Geneva,sans-serif"; ctx.fillText("LAVA",sx,sy-18);
     });
@@ -1506,21 +1551,27 @@
 
     // lava on top, so whatever falls in sinks out of sight
     visPits.forEach(function(q){
-      var lv=Math.max(rimA(q),rimB(q))+70, w=q.b-q.a;
+      var J=jet(q), lv=lavaY(q)-J.warn*10-(J.up?10:0), w=q.b-q.a;    // the lava swells before it blows
+      ctx.save(); ctx.beginPath(); ctx.moveTo(q.a,rimA(q)+2); ctx.lineTo(q.b,rimB(q)+2); ctx.lineTo(q.b,bottom+400); ctx.lineTo(q.a,bottom+400); ctx.clip();
       var gl=ctx.createLinearGradient(0,lv,0,lv+120);
       gl.addColorStop(0,"#FFB020"); gl.addColorStop(.25,"#FF6A14"); gl.addColorStop(1,"#B3180A");
       ctx.fillStyle=gl;
+      var amp=3+J.warn*5+(J.up?4:0), spd=3+J.warn*9;
       ctx.beginPath(); ctx.moveTo(q.a,bottom+400);
-      for(var xx=0;xx<=w;xx+=8) ctx.lineTo(q.a+xx, lv+Math.sin(xx*.08+clock*3)*3);
+      for(var xx=0;xx<=w;xx+=8) ctx.lineTo(q.a+xx, lv+Math.sin(xx*.08+clock*spd)*amp+Math.sin(xx*.21-clock*spd*1.3)*amp*.4);
       ctx.lineTo(q.b,bottom+400); ctx.closePath(); ctx.fill();
       ctx.fillStyle="rgba(255,230,120,.85)";
-      for(var bI=0;bI<4;bI++){
-        var ph=(clock*.7+bI*.37)%1, bxx=q.a+w*((bI*.29+.13)%1);
-        ctx.beginPath(); ctx.arc(bxx, lv+4-ph*10, 2+ph*4, 0, 7); ctx.globalAlpha=1-ph; ctx.fill(); ctx.globalAlpha=1;
+      var nb=4+Math.round(J.warn*6), bs=1+J.warn*1.6;
+      for(var bI=0;bI<nb;bI++){
+        var ph=(clock*(.7+J.warn*1.6)+bI*.37)%1, bxx=q.a+w*((bI*.29+.13)%1);
+        ctx.beginPath(); ctx.arc(bxx, lv+4-ph*10*bs, (2+ph*4)*bs, 0, 7); ctx.globalAlpha=1-ph; ctx.fill(); ctx.globalAlpha=1;
       }
-      var glow=ctx.createLinearGradient(0,lv-60,0,lv);
-      glow.addColorStop(0,"rgba(255,120,20,0)"); glow.addColorStop(1,"rgba(255,120,20,.35)");
-      ctx.fillStyle=glow; ctx.fillRect(q.a,lv-60,w,60);
+      var gh=60+J.warn*50, ga=.35+J.warn*(.3+.15*Math.sin(clock*16));
+      var glow=ctx.createLinearGradient(0,lv-gh,0,lv);
+      glow.addColorStop(0,"rgba(255,120,20,0)"); glow.addColorStop(1,"rgba(255,120,20,"+ga.toFixed(2)+")");
+      ctx.fillStyle=glow; ctx.fillRect(q.a,lv-gh,w,gh);
+      ctx.restore();
+      if(J.h>1) drawJet(q,J,lv);
     });
     drawFalls();
     drawRock();
@@ -1580,7 +1631,7 @@
       flipT = Math.cos(f.ang)<-.2 && speed<20 ? flipT+dt : 0;
       if(flipT>1.2) crash("flip");
       if(!crashed && P[0].x>=finishX) win();
-    } else if(crashed && crashWhy==="lava"){  // keep falling, into the lava
+    } else if(crashed && (crashWhy==="lava"||crashWhy==="burn")){  // keep falling, into the lava
       accT+=dt; while(accT>=DT){ physStep(false,false); accT-=DT; }
     }
     if(P.length){
@@ -1593,7 +1644,7 @@
       if(rockGap()<30 && need>0 && !won) want=Math.min(need, (W*.62-W*.3)/cam.z);
       camShift+=(want-camShift)*Math.min(1, dt*3);
       cam.x=fc.x-camShift;
-      var ty = crashed && crashWhy==="lava" ? cam.y : fc.y+10;
+      var ty = crashed && (crashWhy==="lava"||crashWhy==="burn") ? cam.y : fc.y+10;
       cam.y += (ty - cam.y)*Math.min(1, dt*5);
     }
     draw(); hud();
@@ -1612,7 +1663,8 @@
     setTimeout(function(){ if(!crashed) goSolve(true); }, 800);
   }
   var DEATH={flip:["You flipped!","Ease off the gas in the air. Gas tips your nose up."],
-             lava:["Into the lava! 🔥","Hit the ramp fast to clear the pit."],
+             lava:["Into the lava! 🔥","These pits are wide. Hit the ramp at full speed to clear them."],
+             burn:["Fried! 🌋","Lava shot up out of the pit. When the lava bubbles and glows, wait for the jet to drop, then floor it."],
              rock:["Flattened! 🪨","The big boulder caught you. Keep moving!"],
              bonk:["Bonk! 🪨","A falling boulder landed on you. When you see a red target, brake or speed up!"]};
   function crash(why){
@@ -1620,7 +1672,7 @@
     crashed=true; crashWhy=why; paused=true; shakeT=.5;
     var m=Math.min(meters(),LV.len), isBest=m>bestM;
     if(isBest){ bestM=m; prog.best[level]=m; saveProg(); }
-    say(why==="lava" ? "AAAH!" : (why==="rock"||why==="bonk" ? "CRUNCH!" : "Crash!"), 900);
+    say(why==="lava"||why==="burn" ? "AAAH!" : (why==="rock"||why==="bonk" ? "CRUNCH!" : "Crash!"), 900);
     setTimeout(function(){
       card('<p class="lvtag">Level '+level+'</p><h1>'+DEATH[why][0]+'</h1><p class="sub">'+DEATH[why][1]+'</p>'+
            '<div class="big">'+m+' <small>/ '+LV.len+' m</small></div>'+
@@ -1651,7 +1703,7 @@
   function showLevels(){
     paused=true;
     var h='<h1>Hill Drive</h1>'+
-      '<p class="intro">Reach the 🏁 <b>finish line</b> to unlock the next level. Watch out for <b>lava pits</b> (hit the ramps fast), '+
+      '<p class="intro">Reach the 🏁 <b>finish line</b> to unlock the next level. Watch out for <b>lava pits</b>: they are wide, so hit the ramps at full speed, and when the lava <b>bubbles and glows</b>, a jet is about to shoot up. Wait for it to drop, then go! Also dodge '+
       '<b>falling boulders</b> (red targets) and the <b>giant boulder</b> behind you. In the air, let go of the gas or you\'ll backflip.</p>'+
       '<p class="intro">Out of gas? Solve a unit-rate problem to refuel. Every problem right the first time = ★★★.</p>'+
       '<div class="levels">';
@@ -1781,25 +1833,44 @@
     goSolve:goSolve, newRun:newRun, startLevel:startLevel, showLevels:showLevels,
     level:function(){ return {level:level, len:LV.len, prog:prog, won:won, run:run}; },
     tune:function(o){ if(o.AIR!=null) AIR=o.AIR; if(o.RH!=null) RH=o.RH; if(o.RL!=null) RL=o.RL;
-      if(o.noFalls!=null) FALLS_ON=!o.noFalls; if("seed" in o) SEED_OVR=o.seed; if(o.BAND_GAP!=null) BAND_GAP=o.BAND_GAP; if(o.BAND_V!=null) BAND_V=o.BAND_V; },
+      if(o.noFalls!=null) FALLS_ON=!o.noFalls; if(o.noJets!=null) ERUPT_ON=!o.noJets; if(o.view){ H(START_X+300*PXM); var vp=pits[o.view[0]], tx=vp.a-RL-o.view[2]*PXM, dx=tx-P[0].x, dy=H(tx)-H(P[0].x);
+        P.forEach(function(q){ q.x+=dx; q.ox=q.x; q.y+=dy; q.oy=q.y; }); rock.x+=dx; cam.x+=dx; cam.y+=dy; falls=[];
+        var lead={up:vp.dur*.3, warn:vp.dur+WARN*.4, arrive:.55}[o.view[1]];
+        clock=((vp.per-vp.off-lead-vp.dur)%vp.per+vp.per)%vp.per+(o.view[1]==="arrive"?0:vp.dur); } if(o.lv) LEVELS[o.lv[0]-1][o.lv[1]]=o.lv[2]; if("seed" in o) SEED_OVR=o.seed; if(o.BAND_GAP!=null) BAND_GAP=o.BAND_GAP; if(o.BAND_V!=null) BAND_V=o.BAND_V; },
     // fast headless run for tuning: drives with a simple policy, no drawing
     sim:function(secs, policy, burn, lv){
       if(lv){ level=lv; LV=LEVELS[lv-1]; }
-      newRun(); var t=0, ft=0, fills=0;
+      newRun(); clock=0; var t=0, ft=0, fills=0, waits=0, commit=null;
       while(t<secs && !crashed && !won){
         var air=!onGround[0]&&!onGround[1], f=frame(), sp=Math.abs(P[0].x-P[0].ox)/DT/PXM, g=false, br=false;
         if(policy==="floor") g=true;
         else if(policy==="smart"){ if(!air) g=true; else if(f.ang>.15) g=true; else if(f.ang<-.3) br=true; }
         else if(policy==="careful"){ if(!air) g=sp<9; else if(f.ang>.15) g=true; else if(f.ang<-.3) br=true; }
+        else if(policy==="timed"){         // like smart, but waits out lava jets before a pit
+          if(air){ if(f.ang>.15) g=true; else if(f.ang<-.3) br=true; }
+          else {
+            g=true;
+            var x0=P[0].x, np=null;
+            for(var qi=0;qi<pits.length;qi++) if(pits[qi].b+20>x0){ np=pits[qi]; break; }
+            if(np && np.per && np.a-x0<RL+520 && np.a-x0>-RL){
+              var v0=sp*PXM, tTo=function(d){ var a=1250, tv=(VMAX-v0)/a, dv=(v0+VMAX)/2*tv; if(d<=dv) return (-v0+Math.sqrt(v0*v0+2*a*d))/a; return tv+(d-dv)/VMAX; };
+              var tArr=tTo(Math.max(0,np.a-x0-40)), tOut=tTo(np.b+120-x0)+.1, bad=false;
+              for(var tt=Math.max(0,tArr-.15); tt<=tOut; tt+=.05){ var c0=clock; clock=c0+tt; var jj=jet(np); clock=c0; if(jj.up){ bad=true; break; } }
+              if(np===commit) bad=false;                     // once you go, you go
+              if(bad){ g=false; br= np.a-x0 < RL+330+v0*v0/3400+20; if(br) waits+=.1; }
+              else if(np.a-x0 < RL+330) commit=np;
+            }
+          }
+        }
         for(var k=0;k<12 && !crashed;k++) physStep(g,br);
-        if(!crashed){ rollRock(.1); updateFalls(.1); }
+        if(!crashed){ rollRock(.1); updateFalls(.1); clock+=.1; }
         ft = Math.cos(frame().ang)<-.2 && sp<.5 ? ft+.1 : 0; if(ft>1.2) crash("flip");
         if(!crashed && P[0].x>=finishX){ won=true; }
         if(burn){ fuel-=.1*(g?BURN_GAS:BURN_IDLE); if(fuel<=0){ fuel=1; fills++; } } else fuel=1;
         t+=.1;
       }
       paused=true;
-      var res={m:meters(), why:won?"WIN":crashWhy, t:Math.round(t*10)/10, gap:Math.round(rockGap()), fills:fills};
+      var res={m:meters(), why:won?"WIN":crashWhy, t:Math.round(t*10)/10, gap:Math.round(rockGap()), fills:fills, waits:Math.round(waits*10)/10};
       won=false; return res;
     }};
 
