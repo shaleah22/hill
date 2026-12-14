@@ -1082,17 +1082,18 @@
   // ---- levels: each is a fixed road with a finish line ----
   //   len: metres to the finish   hard: hills (0 gentle .. 1 wild)   gap: metres between lava pits
   //   pw: pit width in metres     rock: big boulder speed in m/s (start, top)   fall: seconds between falling boulders
+  // each level's road was checked: a computer driver can reach the finish
   var LEVELS=[
-    {len:150, hard:.08, gap:[45,60], pw:[2.0,2.4], rock:[5,7],     fall:null},
-    {len:200, hard:.22, gap:[40,55], pw:[2.4,3.0], rock:[5.5,8],   fall:[9,12]},
-    {len:250, hard:.36, gap:[36,50], pw:[2.8,3.4], rock:[6,9],     fall:[7,10]},
-    {len:300, hard:.5,  gap:[34,46], pw:[3.0,3.8], rock:[6.5,10],  fall:[6,9]},
-    {len:350, hard:.64, gap:[32,44], pw:[3.3,4.2], rock:[7,11],    fall:[5.5,8]},
-    {len:400, hard:.78, gap:[30,42], pw:[3.6,4.5], rock:[7.5,12],  fall:[5,7.5]},
-    {len:450, hard:.9,  gap:[30,40], pw:[3.8,4.8], rock:[8,13],    fall:[4.5,7]},
-    {len:500, hard:1,   gap:[28,38], pw:[4.0,5.0], rock:[8.5,14],  fall:[4,6]}
+    {seed:7932, len:350, hard:.08, gap:[45,60], pw:[2.0,2.4], rock:[5,7],     fall:null},
+    {seed:15851, len:450, hard:.22, gap:[40,55], pw:[2.4,3.0], rock:[5.5,8],   fall:[9,12]},
+    {seed:23770, len:550, hard:.36, gap:[36,50], pw:[2.8,3.4], rock:[6,9],     fall:[7,10]},
+    {seed:31689, len:650, hard:.5,  gap:[34,46], pw:[3.0,3.8], rock:[6.5,10],  fall:[6,9]},
+    {seed:39608, len:750, hard:.64, gap:[32,44], pw:[3.3,4.2], rock:[7,11],    fall:[5.5,8]},
+    {seed:47628, len:850, hard:.78, gap:[30,42], pw:[3.6,4.5], rock:[7.5,12],  fall:[5,7.5]},
+    {seed:55446, len:950, hard:.9,  gap:[30,40], pw:[3.8,4.8], rock:[8,13],    fall:[4.5,7]},
+    {seed:63365, len:1100, hard:1,  gap:[28,38], pw:[4.0,5.0], rock:[8.5,14],  fall:[4,6]}
   ];
-  var level=1, LV=LEVELS[0], finishX=0, won=false, run={answered:0, clean:0};
+  var SEED_OVR=null, level=1, LV=LEVELS[0], finishX=0, won=false, run={answered:0, clean:0};
   var prog={unlocked:1, stars:{}, best:{}};
   try{ var sv=JSON.parse(localStorage.getItem("hilldrive-levels")||"null"); if(sv && sv.unlocked) prog=sv; }catch(e){}
   function saveProg(){ try{ localStorage.setItem("hilldrive-levels", JSON.stringify(prog)); }catch(e){} }
@@ -1122,7 +1123,7 @@
     return null;
   }
   function newTerrain(){                 // the same road every time you play a level
-    ter=[]; tSlope=0; pits=[]; rnd=seeded(level*7919+13);
+    ter=[]; tSlope=0; pits=[]; rnd=seeded(SEED_OVR!=null ? SEED_OVR : (LV.seed!=null ? LV.seed : level*7919+13));
     finishX=START_X+LV.len*PXM; planPit();
   }
   function grow(n){
@@ -1130,7 +1131,7 @@
       var k=ter.length, x=k*SEG;
       if(k<16){ ter.push(0); continue; }
       var hard=hardAt(x), maxS=.28+.62*hard, y=ter[k-1];
-      var pz=pitNear(x, RL+150, 220);
+      var pz=pitNear(x, RL+320, 220);
       if(x>finishX-12*PXM) tSlope*=.6;                              // level ground at the finish
       else if(pz) tSlope = x>pz.b ? tSlope*.5+.05 : tSlope*.5;     // flat run-up, downhill landing
       else tSlope += (rnd()-.5)*(.14+.32*hard) - y*.0003;
@@ -1312,6 +1313,7 @@
         for(var k=0;k<9;k++) debris.push({x:r.x,y:gy-4,vx:(Math.random()-.5)*360,vy:-120-Math.random()*260,s:3+Math.random()*4,life:.9});
       }
     });
+    falls=falls.filter(function(r){ return !r.landed; });   // rubble is just for show: gone at once
   }
   function drawFalls(){
     ctx.fillStyle="#6E6861";
@@ -1779,7 +1781,7 @@
     goSolve:goSolve, newRun:newRun, startLevel:startLevel, showLevels:showLevels,
     level:function(){ return {level:level, len:LV.len, prog:prog, won:won, run:run}; },
     tune:function(o){ if(o.AIR!=null) AIR=o.AIR; if(o.RH!=null) RH=o.RH; if(o.RL!=null) RL=o.RL;
-      if(o.noFalls!=null) FALLS_ON=!o.noFalls; if(o.BAND_GAP!=null) BAND_GAP=o.BAND_GAP; if(o.BAND_V!=null) BAND_V=o.BAND_V; },
+      if(o.noFalls!=null) FALLS_ON=!o.noFalls; if("seed" in o) SEED_OVR=o.seed; if(o.BAND_GAP!=null) BAND_GAP=o.BAND_GAP; if(o.BAND_V!=null) BAND_V=o.BAND_V; },
     // fast headless run for tuning: drives with a simple policy, no drawing
     sim:function(secs, policy, burn, lv){
       if(lv){ level=lv; LV=LEVELS[lv-1]; }
